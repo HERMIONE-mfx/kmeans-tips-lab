@@ -30,7 +30,7 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
   .card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
   .card h2 span{width:6px;height:16px;border-radius:3px;background:var(--blue);display:inline-block}
-  #chart{width:100%;height:510px;display:block;border-radius:9px;background:#fbfcfe}
+  #chart{width:100%;height:610px;display:block;border-radius:9px;background:#fbfcfe}
   .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
   .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px}
   .controls label{display:block;font-size:12px;color:var(--muted);margin:12px 0 4px}
@@ -56,6 +56,13 @@
   .steps li{margin:7px 0}
   code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:12px}
   footer{margin-top:16px;color:var(--muted);font-size:12px}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  @keyframes flash{0%{background:#dbeafe;transform:scale(1.015)}100%{background:var(--soft);transform:none}}
+  button,.chip,select{transition:background .16s,color .16s,border-color .16s,transform .12s}
+  button:active,.chip:active{transform:scale(.97)}
+  .phase.flash{animation:flash .45s ease}
+  .axis-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+  .axis-row select{font-size:12px;padding:6px 8px}
   @media(max-width:980px){.grid,.lower{grid-template-columns:1fr}}
 </style>
 </head>
@@ -69,7 +76,7 @@
 
   <div class="grid">
     <section class="card">
-      <h2><span></span>账单金额 × 小费　（点大小 = 用餐人数）</h2>
+      <h2><span></span><span id="plotTitle" style="background:none;width:auto;height:auto">账单金额 × 小费　（点大小 = 用餐人数）</span></h2>
       <div class="plot-wrap">
         <canvas id="chart" role="img" aria-label="K-means 聚类散点图"></canvas>
         <div id="tooltip"></div>
@@ -89,11 +96,19 @@
       </div>
       <label>初始化方式</label>
       <select id="init"><option value="plus">K-means++（推荐）</option><option value="random">随机选点</option></select>
+      <label>观察视角（横轴 / 纵轴）</label>
+      <div class="axis-row">
+        <select id="xFeature"><option value="total_bill">横轴：账单金额</option><option value="tip">横轴：小费</option><option value="size">横轴：用餐人数</option></select>
+        <select id="yFeature"><option value="tip">纵轴：小费</option><option value="total_bill">纵轴：账单金额</option><option value="size">纵轴：用餐人数</option></select>
+      </div>
       <label>随机种子 = <b id="seedval">5</b></label>
       <div class="row"><input id="seed" type="range" min="0" max="9" value="5"></div>
       <label>最大迭代次数 = <b id="maxval">30</b></label>
       <div class="row"><input id="maxiter" type="range" min="1" max="50" value="30"></div>
+      <label>播放速度 = <b id="speedval">620</b> ms/步</label>
+      <div class="row"><input id="speed" type="range" min="180" max="1400" step="20" value="620"></div>
       <label class="toggle"><input id="regions" type="checkbox" checked>显示最近中心的决策区域</label>
+      <label class="toggle" style="margin-top:5px"><input id="trails" type="checkbox" checked>显示中心移动轨迹</label>
       <div class="buttons">
         <button id="stepBtn">单步迭代</button>
         <button id="playBtn" class="primary">自动播放</button>
@@ -185,15 +200,39 @@ function silhouette(labels){
 }
 
 // ---------- 状态 ----------
-const S={k:3,method:"plus",seed:5,maxIter:30,centers:[],labels:null,iter:0,phase:"assign",timer:null,history:[],shift:Infinity,showRegions:true,geom:null};
+const S={k:3,method:"plus",seed:5,maxIter:30,centers:[],labels:null,iter:0,phase:"assign",timer:null,history:[],shift:Infinity,
+  showRegions:true,showTrails:true,geom:null,xFeature:"total_bill",yFeature:"tip",speed:620,
+  anim:null,animating:false,centerPath:[]};
 const $=id=>document.getElementById(id);
+const RANGES={total_bill:[0,62],tip:[0,11],size:[0,7]};
+const LABELS={total_bill:"账单金额 total_bill ($)",tip:"小费 tip ($)",size:"用餐人数"};
+// 平滑插值：中心在两次迭代之间移动，而不是瞬间跳过去
+function currentCenters(){
+  if(!S.anim)return S.centers;
+  const t=Math.min(1,(performance.now()-S.anim.start)/S.anim.dur),e=1-Math.pow(1-t,3);
+  return S.anim.from.map((c,i)=>c.map((v,j)=>v+(S.anim.to[i][j]-v)*e));
+}
+function animateCenters(){
+  if(S.animating)return;
+  S.animating=true;
+  const tick=()=>{
+    if(S.anim&&performance.now()-S.anim.start<S.anim.dur){render();requestAnimationFrame(tick);}
+    else{S.anim=null;S.animating=false;render();}
+  };
+  requestAnimationFrame(tick);
+}
+function flashPhase(){
+  const el=$("phase");el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");
+}
 
 function reset(){
   stop();
   S.centers=initCenters(S.k,S.method,S.seed);
   S.labels=assign(S.centers);
   S.iter=0;S.phase="update";S.history=[];S.shift=Infinity;
+  S.anim=null;S.animating=false;S.centerPath=[S.centers.map(c=>c.slice())];
   $("phase").textContent="已初始化 "+S.k+" 个中心，下一步：更新中心";
+  flashPhase();
   render();
 }
 function step(){
@@ -204,13 +243,17 @@ function step(){
     S.labels.forEach((l,i)=>{cnt[l]++;for(let j=0;j<dim;j++)sums[l][j]+=points[i][j];});
     S.centers=S.centers.map((c,l)=>cnt[l]?sums[l].map(v=>v/cnt[l]):c);
     S.shift=Math.max(...S.centers.map((c,i)=>d2(c,before[i])));
+    S.centerPath.push(S.centers.map(c=>c.slice()));
+    S.anim={from:before,to:S.centers.map(c=>c.slice()),start:performance.now(),dur:420};
     S.phase="assign";
     $("phase").textContent="第 "+(S.iter+1)+" 步：中心已移动到簇均值";
+    flashPhase();animateCenters();
   }else{
     S.labels=assign(S.centers);S.iter++;
     S.history.push(inertiaOf(S.labels,S.centers));
     S.phase="update";
     $("phase").textContent="第 "+S.iter+" 次分配完成"+(S.shift<1e-6?"，中心已收敛":"，继续更新中心");
+    flashPhase();
     if(S.shift<1e-6){stop();S.phase="done";}
   }
   render();
@@ -219,33 +262,38 @@ function runAll(){reset();let guard=0;while(S.phase!=="done"&&S.iter<S.maxIter&&
 function play(){
   if(S.timer){stop();return;}
   $("playBtn").textContent="暂停";
-  S.timer=setInterval(()=>{if(S.phase==="done"||S.iter>=S.maxIter){stop();return;}step();},620);
+  S.timer=setInterval(()=>{if(S.phase==="done"||S.iter>=S.maxIter){stop();return;}step();},Math.max(S.speed,420));
 }
 function stop(){if(S.timer){clearInterval(S.timer);S.timer=null;}$("playBtn").textContent="自动播放";}
 
 // ---------- 绘图 ----------
 function render(){
-  $("kval").textContent=S.k;$("seedval").textContent=S.seed;$("maxval").textContent=S.maxIter;
+  $("kval").textContent=S.k;$("seedval").textContent=S.seed;$("maxval").textContent=S.maxIter;$("speedval").textContent=S.speed;
+  const fx=S.xFeature,fy=S.yFeature;
+  $("plotTitle").textContent=LABELS[fx]+" × "+LABELS[fy]+"　（点大小 = 用餐人数）";
   document.querySelectorAll(".chip").forEach(b=>b.classList.toggle("active",+b.dataset.k===S.k));
   const canvas=$("chart"),rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
   canvas.width=rect.width*dpr;canvas.height=rect.height*dpr;
   const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
   const W=rect.width,H=rect.height,pad={l:52,r:18,t:16,b:40};
-  const xMin=0,xMax=62,yMin=0,yMax=11;
+  const [xMin,xMax]=RANGES[fx],[yMin,yMax]=RANGES[fy];
   const X=v=>pad.l+(v-xMin)/(xMax-xMin)*(W-pad.l-pad.r);
   const Y=v=>H-pad.b-(v-yMin)/(yMax-yMin)*(H-pad.t-pad.b);
+  const cx=c=>c[FEATURES.indexOf(fx)]*stds[FEATURES.indexOf(fx)]+means[FEATURES.indexOf(fx)];
+  const cy=c=>c[FEATURES.indexOf(fy)]*stds[FEATURES.indexOf(fy)]+means[FEATURES.indexOf(fy)];
+  const drawCenters=currentCenters();
 
   ctx.fillStyle="#fbfcfe";ctx.fillRect(0,0,W,H);
-  // 背景：最近中心的决策区域
-  S.geom={X,Y,pad,W,H,xMin,xMax,yMin,yMax};
-  if(S.showRegions && S.centers.length){
+  // 背景：最近中心的决策区域（仍按完整三维距离判定）
+  S.geom={X,Y,pad,W,H,xMin,xMax,yMin,yMax,fx,fy};
+  if(S.showRegions && drawCenters.length){
     const cols=48,rows=26;
     for(let a=0;a<cols;a++)for(let b=0;b<rows;b++){
       const vx=xMin+(a+.5)/cols*(xMax-xMin),vy=yMin+(b+.5)/rows*(yMax-yMin);
       let best=0,bd=Infinity;
-      for(let i=0;i<S.k;i++){
-        const c=S.centers[i];
-        const dd=((vx-(c[0]*stds[0]+means[0]))/stds[0])**2+((vy-(c[1]*stds[1]+means[1]))/stds[1])**2;
+      for(let i=0;i<drawCenters.length;i++){
+        const c=drawCenters[i];
+        const dd=c.reduce((s,v,j)=>s+((vx-(v*stds[j]+means[j]))/stds[j])**2,0);
         if(dd<bd){bd=dd;best=i;}
       }
       ctx.fillStyle=COLORS[best]+"14";
@@ -255,23 +303,36 @@ function render(){
   }
   // 网格与坐标轴
   ctx.strokeStyle="#e8edf4";ctx.lineWidth=1;
-  for(let x=0;x<=60;x+=10){ctx.beginPath();ctx.moveTo(X(x),pad.t);ctx.lineTo(X(x),H-pad.b);ctx.stroke();
-    ctx.fillStyle="#8a94a6";ctx.font="11px system-ui";ctx.textAlign="center";ctx.fillText(x,X(x),H-pad.b+16);}
-  for(let y=0;y<=10;y+=2){ctx.beginPath();ctx.moveTo(pad.l,Y(y));ctx.lineTo(W-pad.r,Y(y));ctx.stroke();
-    ctx.fillStyle="#8a94a6";ctx.textAlign="right";ctx.fillText(y,pad.l-8,Y(y)+4);}
+  const stepX=(xMax-xMin)/6,stepY=(yMax-yMin)/5;
+  for(let v=xMin;v<=xMax+1e-6;v+=stepX){ctx.beginPath();ctx.moveTo(X(v),pad.t);ctx.lineTo(X(v),H-pad.b);ctx.stroke();
+    ctx.fillStyle="#8a94a6";ctx.font="11px system-ui";ctx.textAlign="center";ctx.fillText(v.toFixed(0),X(v),H-pad.b+16);}
+  for(let v=yMin;v<=yMax+1e-6;v+=stepY){ctx.beginPath();ctx.moveTo(pad.l,Y(v));ctx.lineTo(W-pad.r,Y(v));ctx.stroke();
+    ctx.fillStyle="#8a94a6";ctx.textAlign="right";ctx.fillText(v.toFixed(0),pad.l-8,Y(v)+4);}
   ctx.fillStyle="#6b7280";ctx.font="12px system-ui";ctx.textAlign="center";
-  ctx.fillText("账单金额 total_bill ($)",(pad.l+W-pad.r)/2,H-4);
-  ctx.save();ctx.translate(13,(pad.t+H-pad.b)/2);ctx.rotate(-Math.PI/2);ctx.fillText("小费 tip ($)",0,0);ctx.restore();
+  ctx.fillText(LABELS[fx],(pad.l+W-pad.r)/2,H-4);
+  ctx.save();ctx.translate(13,(pad.t+H-pad.b)/2);ctx.rotate(-Math.PI/2);ctx.fillText(LABELS[fy],0,0);ctx.restore();
 
+  // 中心移动轨迹
+  if(S.showTrails&&S.centerPath.length>1){
+    for(let i=0;i<S.k;i++){
+      ctx.beginPath();ctx.setLineDash([4,4]);ctx.lineWidth=1.6;ctx.strokeStyle=COLORS[i]+"99";
+      S.centerPath.forEach((step,si)=>{const x=X(cx(step[i])),y=Y(cy(step[i]));si?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+      ctx.stroke();ctx.setLineDash([]);
+      S.centerPath.slice(1,-1).forEach(step=>{
+        ctx.beginPath();ctx.arc(X(cx(step[i])),Y(cy(step[i])),2.4,0,Math.PI*2);
+        ctx.fillStyle=COLORS[i]+"99";ctx.fill();
+      });
+    }
+  }
   // 样本点
   DATA.forEach((r,i)=>{
     const l=S.labels[i];ctx.beginPath();
-    ctx.arc(X(r.total_bill),Y(r.tip),3+Math.min(r.size,5)*0.9,0,Math.PI*2);
+    ctx.arc(X(r[fx]),Y(r[fy]),3+Math.min(r.size,5)*0.9,0,Math.PI*2);
     ctx.fillStyle=COLORS[l]+"b0";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=.8;ctx.stroke();
   });
   // 中心
-  S.centers.forEach((c,i)=>{
-    const x=c[0]*stds[0]+means[0],y=c[1]*stds[1]+means[1];
+  drawCenters.forEach((c,i)=>{
+    const x=cx(c),y=cy(c);
     ctx.beginPath();ctx.arc(X(x),Y(y),9,0,Math.PI*2);
     ctx.fillStyle="#111827";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();
     ctx.fillStyle="#fff";ctx.font="bold 10px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
@@ -329,7 +390,7 @@ $("chart").addEventListener("mousemove",ev=>{
   const mx=ev.clientX-rect.left,my=ev.clientY-rect.top;
   let best=-1,bd=Infinity;
   DATA.forEach((r,i)=>{
-    const d=(S.geom.X(r.total_bill)-mx)**2+(S.geom.Y(r.tip)-my)**2;
+    const d=(S.geom.X(r[S.geom.fx])-mx)**2+(S.geom.Y(r[S.geom.fy])-my)**2;
     if(d<bd){bd=d;best=i;}
   });
   const tip=$("tooltip");
@@ -355,6 +416,13 @@ document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{
   S.k=+b.dataset.k;$("k").value=S.k;reset();
 });
 $("regions").onchange=e=>{S.showRegions=e.target.checked;render();};
+$("trails").onchange=e=>{S.showTrails=e.target.checked;render();};
+$("xFeature").onchange=e=>{S.xFeature=e.target.value;render();};
+$("yFeature").onchange=e=>{S.yFeature=e.target.value;render();};
+$("speed").oninput=e=>{
+  S.speed=+e.target.value;$("speedval").textContent=S.speed;
+  if(S.timer){stop();play();}
+};
 window.addEventListener("resize",render);
 runAll();
 </script>
