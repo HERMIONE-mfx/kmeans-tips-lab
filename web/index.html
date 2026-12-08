@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K-means Playground · 餐厅消费分群</title>
+<style>
+  :root{
+    --bg:#f4f7fb; --card:#ffffff; --line:#e3e8ef; --ink:#111827; --muted:#6b7280;
+    --blue:#2563eb; --soft:#eff6ff;
+    --c0:#2563eb; --c1:#f97316; --c2:#059669; --c3:#7c3aed; --c4:#dc2626; --c5:#d97706;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55}
+  .wrap{max-width:1360px;margin:0 auto;padding:22px 26px 34px}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:18px}
+  h1{font-size:25px;margin:0 0 5px;letter-spacing:-.4px}
+  header p{margin:0;color:var(--muted)}
+  .badge{background:#e8f5ee;color:#047857;border:1px solid #bbf7d0;border-radius:999px;padding:6px 12px;font-size:12px;white-space:nowrap}
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+  .card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .card h2 span{width:6px;height:16px;border-radius:3px;background:var(--blue);display:inline-block}
+  #chart{width:100%;height:430px;display:block;border-radius:9px;background:#fbfcfe}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
+  .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px}
+  .controls label{display:block;font-size:12px;color:var(--muted);margin:12px 0 4px}
+  .controls label:first-child{margin-top:0}
+  .row{display:flex;align-items:center;gap:10px}
+  input[type=range]{flex:1;accent-color:var(--blue)}
+  select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  .buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:15px}
+  button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px;cursor:pointer;color:var(--ink);font-size:13px}
+  button:hover{background:var(--soft);border-color:#bfdbfe}
+  button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+  button.primary:hover{background:#1d4ed8}
+  .metrics{margin-top:15px;border-top:1px solid var(--line);padding-top:12px}
+  .metric{display:flex;justify-content:space-between;padding:5px 0;font-size:13px}
+  .metric b{font-variant-numeric:tabular-nums}
+  .phase{margin-top:12px;padding:9px 11px;border-radius:8px;background:var(--soft);color:#1e40af;font-size:12px}
+  .lower{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  .steps{margin:0;padding-left:18px;color:#374151}
+  .steps li{margin:7px 0}
+  code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:12px}
+  footer{margin-top:16px;color:var(--muted);font-size:12px}
+  @media(max-width:980px){.grid,.lower{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>K-means Playground · 餐厅消费分群</h1>
+      <p>拖动参数，观察「分配样本 → 更新中心」如何一步步收敛。数据：244 条真实餐厅账单记录。</p></div>
+    <span class="badge">● 浏览器本地计算</span>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2><span></span>账单金额 × 小费　（点大小 = 用餐人数）</h2>
+      <canvas id="chart" role="img" aria-label="K-means 聚类散点图"></canvas>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <aside class="card controls">
+      <h2><span></span>训练参数</h2>
+      <label>簇数 K = <b id="kval">3</b></label>
+      <div class="row"><input id="k" type="range" min="2" max="6" value="3"></div>
+      <label>初始化方式</label>
+      <select id="init"><option value="plus">K-means++（推荐）</option><option value="random">随机选点</option></select>
+      <label>随机种子 = <b id="seedval">5</b></label>
+      <div class="row"><input id="seed" type="range" min="0" max="9" value="5"></div>
+      <label>最大迭代次数 = <b id="maxval">30</b></label>
+      <div class="row"><input id="maxiter" type="range" min="1" max="50" value="30"></div>
+      <div class="buttons">
+        <button id="stepBtn">单步迭代</button>
+        <button id="playBtn" class="primary">自动播放</button>
+        <button id="runBtn">一次性收敛</button>
+        <button id="resetBtn">重置</button>
+      </div>
+      <div class="phase" id="phase">就绪：点击「单步迭代」开始</div>
+      <div class="metrics">
+        <div class="metric"><span>迭代次数</span><b id="mIter">0</b></div>
+        <div class="metric"><span>簇内平方和 inertia</span><b id="mInertia">—</b></div>
+        <div class="metric"><span>平均轮廓系数</span><b id="mSil">—</b></div>
+        <div class="metric"><span>各簇样本数</span><b id="mSizes">—</b></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="lower">
+    <section class="card">
+      <h2><span></span>簇画像（原始单位）</h2>
+      <table><thead><tr><th>簇</th><th>数量</th><th>平均账单</th><th>平均小费</th><th>平均人数</th><th>小费比例</th></tr></thead>
+      <tbody id="profile"></tbody></table>
+    </section>
+    <section class="card">
+      <h2><span></span>算法在做什么</h2>
+      <ol class="steps">
+        <li><b>初始化</b>：从 244 条记录中选出 K 个中心。K-means++ 用距离平方加权，减少选到同一个簇的概率。</li>
+        <li><b>分配</b>：每条账单算到各中心的欧氏距离（标准化空间），归入最近的中心。</li>
+        <li><b>更新</b>：每个中心移动到所属样本的均值位置。</li>
+        <li><b>重复</b>：直到中心几乎不动，或达到迭代上限。目标函数是 <code>inertia = Σ‖x − μ‖²</code>。</li>
+      </ol>
+      <p style="color:#6b7280;font-size:12px;margin:12px 0 0">提示：把 K 调到 2 / 4，观察轮廓系数与分群含义怎样变化；切换随机初始化并更换种子，看看 inertia 会不会卡在局部最优。</p>
+    </section>
+  </div>
+  <footer>与仓库 <code>src/kmeans.py</code> 使用同一套算法思想；浏览器与 Python 的伪随机数实现不同，具体数值可能略有差异。</footer>
+</div>
+
+<script>
+const DATA = [{"total_bill":16.99,"tip":1.01,"size":2},{"total_bill":10.34,"tip":1.66,"size":3},{"total_bill":21.01,"tip":3.5,"size":3},{"total_bill":23.68,"tip":3.31,"size":2},{"total_bill":24.59,"tip":3.61,"size":4},{"total_bill":25.29,"tip":4.71,"size":4},{"total_bill":8.77,"tip":2.0,"size":2},{"total_bill":26.88,"tip":3.12,"size":4},{"total_bill":15.04,"tip":1.96,"size":2},{"total_bill":14.78,"tip":3.23,"size":2},{"total_bill":10.27,"tip":1.71,"size":2},{"total_bill":35.26,"tip":5.0,"size":4},{"total_bill":15.42,"tip":1.57,"size":2},{"total_bill":18.43,"tip":3.0,"size":4},{"total_bill":14.83,"tip":3.02,"size":2},{"total_bill":21.58,"tip":3.92,"size":2},{"total_bill":10.33,"tip":1.67,"size":3},{"total_bill":16.29,"tip":3.71,"size":3},{"total_bill":16.97,"tip":3.5,"size":3},{"total_bill":20.65,"tip":3.35,"size":3},{"total_bill":17.92,"tip":4.08,"size":2},{"total_bill":20.29,"tip":2.75,"size":2},{"total_bill":15.77,"tip":2.23,"size":2},{"total_bill":39.42,"tip":7.58,"size":4},{"total_bill":19.82,"tip":3.18,"size":2},{"total_bill":17.81,"tip":2.34,"size":4},{"total_bill":13.37,"tip":2.0,"size":2},{"total_bill":12.69,"tip":2.0,"size":2},{"total_bill":21.7,"tip":4.3,"size":2},{"total_bill":19.65,"tip":3.0,"size":2},{"total_bill":9.55,"tip":1.45,"size":2},{"total_bill":18.35,"tip":2.5,"size":4},{"total_bill":15.06,"tip":3.0,"size":2},{"total_bill":20.69,"tip":2.45,"size":4},{"total_bill":17.78,"tip":3.27,"size":2},{"total_bill":24.06,"tip":3.6,"size":3},{"total_bill":16.31,"tip":2.0,"size":3},{"total_bill":16.93,"tip":3.07,"size":3},{"total_bill":18.69,"tip":2.31,"size":3},{"total_bill":31.27,"tip":5.0,"size":3},{"total_bill":16.04,"tip":2.24,"size":3},{"total_bill":17.46,"tip":2.54,"size":2},{"total_bill":13.94,"tip":3.06,"size":2},{"total_bill":9.68,"tip":1.32,"size":2},{"total_bill":30.4,"tip":5.6,"size":4},{"total_bill":18.29,"tip":3.0,"size":2},{"total_bill":22.23,"tip":5.0,"size":2},{"total_bill":32.4,"tip":6.0,"size":4},{"total_bill":28.55,"tip":2.05,"size":3},{"total_bill":18.04,"tip":3.0,"size":2},{"total_bill":12.54,"tip":2.5,"size":2},{"total_bill":10.29,"tip":2.6,"size":2},{"total_bill":34.81,"tip":5.2,"size":4},{"total_bill":9.94,"tip":1.56,"size":2},{"total_bill":25.56,"tip":4.34,"size":4},{"total_bill":19.49,"tip":3.51,"size":2},{"total_bill":38.01,"tip":3.0,"size":4},{"total_bill":26.41,"tip":1.5,"size":2},{"total_bill":11.24,"tip":1.76,"size":2},{"total_bill":48.27,"tip":6.73,"size":4},{"total_bill":20.29,"tip":3.21,"size":2},{"total_bill":13.81,"tip":2.0,"size":2},{"total_bill":11.02,"tip":1.98,"size":2},{"total_bill":18.29,"tip":3.76,"size":4},{"total_bill":17.59,"tip":2.64,"size":3},{"total_bill":20.08,"tip":3.15,"size":3},{"total_bill":16.45,"tip":2.47,"size":2},{"total_bill":3.07,"tip":1.0,"size":1},{"total_bill":20.23,"tip":2.01,"size":2},{"total_bill":15.01,"tip":2.09,"size":2},{"total_bill":12.02,"tip":1.97,"size":2},{"total_bill":17.07,"tip":3.0,"size":3},{"total_bill":26.86,"tip":3.14,"size":2},{"total_bill":25.28,"tip":5.0,"size":2},{"total_bill":14.73,"tip":2.2,"size":2},{"total_bill":10.51,"tip":1.25,"size":2},{"total_bill":17.92,"tip":3.08,"size":2},{"total_bill":27.2,"tip":4.0,"size":4},{"total_bill":22.76,"tip":3.0,"size":2},{"total_bill":17.29,"tip":2.71,"size":2},{"total_bill":19.44,"tip":3.0,"size":2},{"total_bill":16.66,"tip":3.4,"size":2},{"total_bill":10.07,"tip":1.83,"size":1},{"total_bill":32.68,"tip":5.0,"size":2},{"total_bill":15.98,"tip":2.03,"size":2},{"total_bill":34.83,"tip":5.17,"size":4},{"total_bill":13.03,"tip":2.0,"size":2},{"total_bill":18.28,"tip":4.0,"size":2},{"total_bill":24.71,"tip":5.85,"size":2},{"total_bill":21.16,"tip":3.0,"size":2},{"total_bill":28.97,"tip":3.0,"size":2},{"total_bill":22.49,"tip":3.5,"size":2},{"total_bill":5.75,"tip":1.0,"size":2},{"total_bill":16.32,"tip":4.3,"size":2},{"total_bill":22.75,"tip":3.25,"size":2},{"total_bill":40.17,"tip":4.73,"size":4},{"total_bill":27.28,"tip":4.0,"size":2},{"total_bill":12.03,"tip":1.5,"size":2},{"total_bill":21.01,"tip":3.0,"size":2},{"total_bill":12.46,"tip":1.5,"size":2},{"total_bill":11.35,"tip":2.5,"size":2},{"total_bill":15.38,"tip":3.0,"size":2},{"total_bill":44.3,"tip":2.5,"size":3},{"total_bill":22.42,"tip":3.48,"size":2},{"total_bill":20.92,"tip":4.08,"size":2},{"total_bill":15.36,"tip":1.64,"size":2},{"total_bill":20.49,"tip":4.06,"size":2},{"total_bill":25.21,"tip":4.29,"size":2},{"total_bill":18.24,"tip":3.76,"size":2},{"total_bill":14.31,"tip":4.0,"size":2},{"total_bill":14.0,"tip":3.0,"size":2},{"total_bill":7.25,"tip":1.0,"size":1},{"total_bill":38.07,"tip":4.0,"size":3},{"total_bill":23.95,"tip":2.55,"size":2},{"total_bill":25.71,"tip":4.0,"size":3},{"total_bill":17.31,"tip":3.5,"size":2},{"total_bill":29.93,"tip":5.07,"size":4},{"total_bill":10.65,"tip":1.5,"size":2},{"total_bill":12.43,"tip":1.8,"size":2},{"total_bill":24.08,"tip":2.92,"size":4},{"total_bill":11.69,"tip":2.31,"size":2},{"total_bill":13.42,"tip":1.68,"size":2},{"total_bill":14.26,"tip":2.5,"size":2},{"total_bill":15.95,"tip":2.0,"size":2},{"total_bill":12.48,"tip":2.52,"size":2},{"total_bill":29.8,"tip":4.2,"size":6},{"total_bill":8.52,"tip":1.48,"size":2},{"total_bill":14.52,"tip":2.0,"size":2},{"total_bill":11.38,"tip":2.0,"size":2},{"total_bill":22.82,"tip":2.18,"size":3},{"total_bill":19.08,"tip":1.5,"size":2},{"total_bill":20.27,"tip":2.83,"size":2},{"total_bill":11.17,"tip":1.5,"size":2},{"total_bill":12.26,"tip":2.0,"size":2},{"total_bill":18.26,"tip":3.25,"size":2},{"total_bill":8.51,"tip":1.25,"size":2},{"total_bill":10.33,"tip":2.0,"size":2},{"total_bill":14.15,"tip":2.0,"size":2},{"total_bill":16.0,"tip":2.0,"size":2},{"total_bill":13.16,"tip":2.75,"size":2},{"total_bill":17.47,"tip":3.5,"size":2},{"total_bill":34.3,"tip":6.7,"size":6},{"total_bill":41.19,"tip":5.0,"size":5},{"total_bill":27.05,"tip":5.0,"size":6},{"total_bill":16.43,"tip":2.3,"size":2},{"total_bill":8.35,"tip":1.5,"size":2},{"total_bill":18.64,"tip":1.36,"size":3},{"total_bill":11.87,"tip":1.63,"size":2},{"total_bill":9.78,"tip":1.73,"size":2},{"total_bill":7.51,"tip":2.0,"size":2},{"total_bill":14.07,"tip":2.5,"size":2},{"total_bill":13.13,"tip":2.0,"size":2},{"total_bill":17.26,"tip":2.74,"size":3},{"total_bill":24.55,"tip":2.0,"size":4},{"total_bill":19.77,"tip":2.0,"size":4},{"total_bill":29.85,"tip":5.14,"size":5},{"total_bill":48.17,"tip":5.0,"size":6},{"total_bill":25.0,"tip":3.75,"size":4},{"total_bill":13.39,"tip":2.61,"size":2},{"total_bill":16.49,"tip":2.0,"size":4},{"total_bill":21.5,"tip":3.5,"size":4},{"total_bill":12.66,"tip":2.5,"size":2},{"total_bill":16.21,"tip":2.0,"size":3},{"total_bill":13.81,"tip":2.0,"size":2},{"total_bill":17.51,"tip":3.0,"size":2},{"total_bill":24.52,"tip":3.48,"size":3},{"total_bill":20.76,"tip":2.24,"size":2},{"total_bill":31.71,"tip":4.5,"size":4},{"total_bill":10.59,"tip":1.61,"size":2},{"total_bill":10.63,"tip":2.0,"size":2},{"total_bill":50.81,"tip":10.0,"size":3},{"total_bill":15.81,"tip":3.16,"size":2},{"total_bill":7.25,"tip":5.15,"size":2},{"total_bill":31.85,"tip":3.18,"size":2},{"total_bill":16.82,"tip":4.0,"size":2},{"total_bill":32.9,"tip":3.11,"size":2},{"total_bill":17.89,"tip":2.0,"size":2},{"total_bill":14.48,"tip":2.0,"size":2},{"total_bill":9.6,"tip":4.0,"size":2},{"total_bill":34.63,"tip":3.55,"size":2},{"total_bill":34.65,"tip":3.68,"size":4},{"total_bill":23.33,"tip":5.65,"size":2},{"total_bill":45.35,"tip":3.5,"size":3},{"total_bill":23.17,"tip":6.5,"size":4},{"total_bill":40.55,"tip":3.0,"size":2},{"total_bill":20.69,"tip":5.0,"size":5},{"total_bill":20.9,"tip":3.5,"size":3},{"total_bill":30.46,"tip":2.0,"size":5},{"total_bill":18.15,"tip":3.5,"size":3},{"total_bill":23.1,"tip":4.0,"size":3},{"total_bill":15.69,"tip":1.5,"size":2},{"total_bill":19.81,"tip":4.19,"size":2},{"total_bill":28.44,"tip":2.56,"size":2},{"total_bill":15.48,"tip":2.02,"size":2},{"total_bill":16.58,"tip":4.0,"size":2},{"total_bill":7.56,"tip":1.44,"size":2},{"total_bill":10.34,"tip":2.0,"size":2},{"total_bill":43.11,"tip":5.0,"size":4},{"total_bill":13.0,"tip":2.0,"size":2},{"total_bill":13.51,"tip":2.0,"size":2},{"total_bill":18.71,"tip":4.0,"size":3},{"total_bill":12.74,"tip":2.01,"size":2},{"total_bill":13.0,"tip":2.0,"size":2},{"total_bill":16.4,"tip":2.5,"size":2},{"total_bill":20.53,"tip":4.0,"size":4},{"total_bill":16.47,"tip":3.23,"size":3},{"total_bill":26.59,"tip":3.41,"size":3},{"total_bill":38.73,"tip":3.0,"size":4},{"total_bill":24.27,"tip":2.03,"size":2},{"total_bill":12.76,"tip":2.23,"size":2},{"total_bill":30.06,"tip":2.0,"size":3},{"total_bill":25.89,"tip":5.16,"size":4},{"total_bill":48.33,"tip":9.0,"size":4},{"total_bill":13.27,"tip":2.5,"size":2},{"total_bill":28.17,"tip":6.5,"size":3},{"total_bill":12.9,"tip":1.1,"size":2},{"total_bill":28.15,"tip":3.0,"size":5},{"total_bill":11.59,"tip":1.5,"size":2},{"total_bill":7.74,"tip":1.44,"size":2},{"total_bill":30.14,"tip":3.09,"size":4},{"total_bill":12.16,"tip":2.2,"size":2},{"total_bill":13.42,"tip":3.48,"size":2},{"total_bill":8.58,"tip":1.92,"size":1},{"total_bill":15.98,"tip":3.0,"size":3},{"total_bill":13.42,"tip":1.58,"size":2},{"total_bill":16.27,"tip":2.5,"size":2},{"total_bill":10.09,"tip":2.0,"size":2},{"total_bill":20.45,"tip":3.0,"size":4},{"total_bill":13.28,"tip":2.72,"size":2},{"total_bill":22.12,"tip":2.88,"size":2},{"total_bill":24.01,"tip":2.0,"size":4},{"total_bill":15.69,"tip":3.0,"size":3},{"total_bill":11.61,"tip":3.39,"size":2},{"total_bill":10.77,"tip":1.47,"size":2},{"total_bill":15.53,"tip":3.0,"size":2},{"total_bill":10.07,"tip":1.25,"size":2},{"total_bill":12.6,"tip":1.0,"size":2},{"total_bill":32.83,"tip":1.17,"size":2},{"total_bill":35.83,"tip":4.67,"size":3},{"total_bill":29.03,"tip":5.92,"size":3},{"total_bill":27.18,"tip":2.0,"size":2},{"total_bill":22.67,"tip":2.0,"size":2},{"total_bill":17.82,"tip":1.75,"size":2},{"total_bill":18.78,"tip":3.0,"size":2}];
+const FEATURES = ["total_bill","tip","size"];
+const COLORS = ["#2563eb","#f97316","#059669","#7c3aed","#dc2626","#d97706"];
+
+// ---------- 数据标准化 ----------
+const n = DATA.length, dim = FEATURES.length;
+const means = FEATURES.map(f => DATA.reduce((s,r)=>s+r[f],0)/n);
+const stds = FEATURES.map((f,j) => Math.sqrt(DATA.reduce((s,r)=>s+Math.pow(r[f]-means[j],2),0)/n)||1);
+const points = DATA.map(r => FEATURES.map((f,j)=>(r[f]-means[j])/stds[j]));
+
+// ---------- 工具 ----------
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function d2(a,b){let s=0;for(let i=0;i<a.length;i++)s+=(a[i]-b[i])**2;return s;}
+function initCenters(k, method, seed){
+  const rng = mulberry32(seed+1);
+  if(method==="random"){
+    const idx=[];while(idx.length<k){const i=Math.floor(rng()*n);if(!idx.includes(i))idx.push(i);}
+    return idx.map(i=>points[i].slice());
+  }
+  const centers=[points[Math.floor(rng()*n)].slice()];
+  while(centers.length<k){
+    const w=points.map(p=>Math.min(...centers.map(c=>d2(p,c))));
+    const total=w.reduce((a,b)=>a+b,0);
+    let t=rng()*total, chosen=points[n-1];
+    for(let i=0;i<n;i++){t-=w[i];if(t<=0){chosen=points[i];break;}}
+    centers.push(chosen.slice());
+  }
+  return centers;
+}
+function assign(centers){
+  return points.map(p=>{let best=0,bd=Infinity;for(let i=0;i<centers.length;i++){const dd=d2(p,centers[i]);if(dd<bd){bd=dd;best=i;}}return best;});
+}
+function inertiaOf(labels,centers){return labels.reduce((s,l,i)=>s+d2(points[i],centers[l]),0);}
+function silhouette(labels){
+  const k=Math.max(...labels)+1;if(k<2)return null;
+  let total=0,cnt=0;
+  for(let i=0;i<n;i++){
+    const same=[];for(let j=0;j<n;j++)if(j!==i&&labels[j]===labels[i])same.push(j);
+    if(!same.length)continue;
+    const a=same.reduce((s,j)=>s+d2(points[i],points[j]),0)/same.length;
+    let b=Infinity;
+    for(let c=0;c<k;c++){if(c===labels[i])continue;const members=[];for(let j=0;j<n;j++)if(labels[j]===c)members.push(j);
+      if(members.length)b=Math.min(b,members.reduce((s,j)=>s+d2(points[i],points[j]),0)/members.length);}
+    if(!isFinite(b))continue;
+    total+=(b-a)/Math.max(a,b);cnt++;
+  }
+  return cnt?total/cnt:null;
+}
+
+// ---------- 状态 ----------
+const S={k:3,method:"plus",seed:5,maxIter:30,centers:[],labels:null,iter:0,phase:"assign",timer:null,history:[],shift:Infinity};
+const $=id=>document.getElementById(id);
+
+function reset(){
+  stop();
+  S.centers=initCenters(S.k,S.method,S.seed);
+  S.labels=assign(S.centers);
+  S.iter=0;S.phase="update";S.history=[];S.shift=Infinity;
+  $("phase").textContent="已初始化 "+S.k+" 个中心，下一步：更新中心";
+  render();
+}
+function step(){
+  if(S.iter>=S.maxIter){stop();$("phase").textContent="已达到迭代上限";render();return;}
+  if(S.phase==="update"){
+    const before=S.centers.map(c=>c.slice());
+    const sums=Array.from({length:S.k},()=>Array(dim).fill(0)),cnt=Array(S.k).fill(0);
+    S.labels.forEach((l,i)=>{cnt[l]++;for(let j=0;j<dim;j++)sums[l][j]+=points[i][j];});
+    S.centers=S.centers.map((c,l)=>cnt[l]?sums[l].map(v=>v/cnt[l]):c);
+    S.shift=Math.max(...S.centers.map((c,i)=>d2(c,before[i])));
+    S.phase="assign";
+    $("phase").textContent="第 "+(S.iter+1)+" 步：中心已移动到簇均值";
+  }else{
+    S.labels=assign(S.centers);S.iter++;
+    S.history.push(inertiaOf(S.labels,S.centers));
+    S.phase="update";
+    $("phase").textContent="第 "+S.iter+" 次分配完成"+(S.shift<1e-6?"，中心已收敛":"，继续更新中心");
+    if(S.shift<1e-6){stop();S.phase="done";}
+  }
+  render();
+}
+function runAll(){reset();let guard=0;while(S.phase!=="done"&&S.iter<S.maxIter&&guard++<200)step();}
+function play(){
+  if(S.timer){stop();return;}
+  $("playBtn").textContent="暂停";
+  S.timer=setInterval(()=>{if(S.phase==="done"||S.iter>=S.maxIter){stop();return;}step();},620);
+}
+function stop(){if(S.timer){clearInterval(S.timer);S.timer=null;}$("playBtn").textContent="自动播放";}
+
+// ---------- 绘图 ----------
+function render(){
+  $("kval").textContent=S.k;$("seedval").textContent=S.seed;$("maxval").textContent=S.maxIter;
+  const canvas=$("chart"),rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  canvas.width=rect.width*dpr;canvas.height=rect.height*dpr;
+  const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+  const W=rect.width,H=rect.height,pad={l:52,r:18,t:16,b:40};
+  const xMin=0,xMax=62,yMin=0,yMax=11;
+  const X=v=>pad.l+(v-xMin)/(xMax-xMin)*(W-pad.l-pad.r);
+  const Y=v=>H-pad.b-(v-yMin)/(yMax-yMin)*(H-pad.t-pad.b);
+
+  ctx.fillStyle="#fbfcfe";ctx.fillRect(0,0,W,H);
+  // 背景：最近中心的决策区域
+  if(S.centers.length){
+    const cols=48,rows=26;
+    for(let a=0;a<cols;a++)for(let b=0;b<rows;b++){
+      const vx=xMin+(a+.5)/cols*(xMax-xMin),vy=yMin+(b+.5)/rows*(yMax-yMin);
+      let best=0,bd=Infinity;
+      for(let i=0;i<S.k;i++){
+        const c=S.centers[i];
+        const dd=((vx-(c[0]*stds[0]+means[0]))/stds[0])**2+((vy-(c[1]*stds[1]+means[1]))/stds[1])**2;
+        if(dd<bd){bd=dd;best=i;}
+      }
+      ctx.fillStyle=COLORS[best]+"14";
+      ctx.fillRect(X(xMin+a/cols*(xMax-xMin)),Y(yMin+(b+1)/rows*(yMax-yMin)),
+        (W-pad.l-pad.r)/cols+1,(H-pad.t-pad.b)/rows+1);
+    }
+  }
+  // 网格与坐标轴
+  ctx.strokeStyle="#e8edf4";ctx.lineWidth=1;
+  for(let x=0;x<=60;x+=10){ctx.beginPath();ctx.moveTo(X(x),pad.t);ctx.lineTo(X(x),H-pad.b);ctx.stroke();
+    ctx.fillStyle="#8a94a6";ctx.font="11px system-ui";ctx.textAlign="center";ctx.fillText(x,X(x),H-pad.b+16);}
+  for(let y=0;y<=10;y+=2){ctx.beginPath();ctx.moveTo(pad.l,Y(y));ctx.lineTo(W-pad.r,Y(y));ctx.stroke();
+    ctx.fillStyle="#8a94a6";ctx.textAlign="right";ctx.fillText(y,pad.l-8,Y(y)+4);}
+  ctx.fillStyle="#6b7280";ctx.font="12px system-ui";ctx.textAlign="center";
+  ctx.fillText("账单金额 total_bill ($)",(pad.l+W-pad.r)/2,H-4);
+  ctx.save();ctx.translate(13,(pad.t+H-pad.b)/2);ctx.rotate(-Math.PI/2);ctx.fillText("小费 tip ($)",0,0);ctx.restore();
+
+  // 样本点
+  DATA.forEach((r,i)=>{
+    const l=S.labels[i];ctx.beginPath();
+    ctx.arc(X(r.total_bill),Y(r.tip),3+Math.min(r.size,5)*0.9,0,Math.PI*2);
+    ctx.fillStyle=COLORS[l]+"b0";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=.8;ctx.stroke();
+  });
+  // 中心
+  S.centers.forEach((c,i)=>{
+    const x=c[0]*stds[0]+means[0],y=c[1]*stds[1]+means[1];
+    ctx.beginPath();ctx.arc(X(x),Y(y),9,0,Math.PI*2);
+    ctx.fillStyle="#111827";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle="#fff";ctx.font="bold 10px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.fillText(i,X(x),Y(y)+.5);
+  });
+
+  // 图例与指标
+  $("legend").innerHTML=S.centers.map((_,i)=>`<span><i style="background:${COLORS[i]}"></i>簇 ${i}</span>`).join("")+
+    "<span><i style='background:#111827'></i>聚类中心</span>";
+  const inert=S.labels?inertiaOf(S.labels,S.centers):0;
+  $("mIter").textContent=S.iter;
+  $("mInertia").textContent=inert.toFixed(2);
+  const sil=silhouette(S.labels);$("mSil").textContent=sil===null?"—":sil.toFixed(3);
+  const cnt=Array(S.k).fill(0);S.labels.forEach(l=>cnt[l]++);
+  $("mSizes").textContent=cnt.join(" / ");
+
+  const prof=Array.from({length:S.k},(_,i)=>({i,n:0,bill:0,tip:0,size:0,rate:0}));
+  DATA.forEach((r,i)=>{const p=prof[S.labels[i]];p.n++;p.bill+=r.total_bill;p.tip+=r.tip;p.size+=r.size;p.rate+=r.tip/r.total_bill*100;});
+  $("profile").innerHTML=prof.map(p=>`<tr><td><span style="color:${COLORS[p.i]}">●</span> 簇 ${p.i}</td>
+    <td>${p.n}</td><td>${(p.bill/p.n).toFixed(2)}</td><td>${(p.tip/p.n).toFixed(2)}</td>
+    <td>${(p.size/p.n).toFixed(2)}</td><td>${(p.rate/p.n).toFixed(1)}%</td></tr>`).join("");
+}
+
+// ---------- 事件 ----------
+["k","seed","maxiter","init"].forEach(id=>$(id).addEventListener("input",()=>{
+  S.k=+$("k").value;S.seed=+$("seed").value;S.maxIter=+$("maxiter").value;S.method=$("init").value;reset();
+}));
+$("stepBtn").onclick=()=>{stop();step();};
+$("playBtn").onclick=play;
+$("runBtn").onclick=()=>{runAll();};
+$("resetBtn").onclick=reset;
+window.addEventListener("resize",render);
+runAll();
+</script>
+</body>
+</html>
