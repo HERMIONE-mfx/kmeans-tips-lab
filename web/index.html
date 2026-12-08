@@ -17,11 +17,20 @@
   h1{font-size:25px;margin:0 0 5px;letter-spacing:-.4px}
   header p{margin:0;color:var(--muted)}
   .badge{background:#e8f5ee;color:#047857;border:1px solid #bbf7d0;border-radius:999px;padding:6px 12px;font-size:12px;white-space:nowrap}
+  a{color:var(--blue)}
+  .chips{display:flex;gap:6px;margin-top:7px}
+  .chip{flex:1;padding:5px 0;font-size:12px;border-radius:7px}
+  .chip.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+  #convergence{width:100%;height:86px;display:block;margin-top:10px;border:1px solid var(--line);border-radius:8px;background:#fbfcfe}
+  .toggle{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:9px}
+  .toggle input{accent-color:var(--blue)}
+  #tooltip{position:absolute;pointer-events:none;display:none;background:rgba(17,24,39,.94);color:#fff;padding:7px 10px;border-radius:7px;font-size:12px;line-height:1.5;z-index:10;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+  .plot-wrap{position:relative}
   .grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
   .card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
   .card h2 span{width:6px;height:16px;border-radius:3px;background:var(--blue);display:inline-block}
-  #chart{width:100%;height:430px;display:block;border-radius:9px;background:#fbfcfe}
+  #chart{width:100%;height:510px;display:block;border-radius:9px;background:#fbfcfe}
   .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
   .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px}
   .controls label{display:block;font-size:12px;color:var(--muted);margin:12px 0 4px}
@@ -61,7 +70,10 @@
   <div class="grid">
     <section class="card">
       <h2><span></span>账单金额 × 小费　（点大小 = 用餐人数）</h2>
-      <canvas id="chart" role="img" aria-label="K-means 聚类散点图"></canvas>
+      <div class="plot-wrap">
+        <canvas id="chart" role="img" aria-label="K-means 聚类散点图"></canvas>
+        <div id="tooltip"></div>
+      </div>
       <div class="legend" id="legend"></div>
     </section>
 
@@ -69,12 +81,19 @@
       <h2><span></span>训练参数</h2>
       <label>簇数 K = <b id="kval">3</b></label>
       <div class="row"><input id="k" type="range" min="2" max="6" value="3"></div>
+      <div class="chips">
+        <button class="chip" data-k="2">K=2</button>
+        <button class="chip active" data-k="3">K=3</button>
+        <button class="chip" data-k="4">K=4</button>
+        <button class="chip" data-k="5">K=5</button>
+      </div>
       <label>初始化方式</label>
       <select id="init"><option value="plus">K-means++（推荐）</option><option value="random">随机选点</option></select>
       <label>随机种子 = <b id="seedval">5</b></label>
       <div class="row"><input id="seed" type="range" min="0" max="9" value="5"></div>
       <label>最大迭代次数 = <b id="maxval">30</b></label>
       <div class="row"><input id="maxiter" type="range" min="1" max="50" value="30"></div>
+      <label class="toggle"><input id="regions" type="checkbox" checked>显示最近中心的决策区域</label>
       <div class="buttons">
         <button id="stepBtn">单步迭代</button>
         <button id="playBtn" class="primary">自动播放</button>
@@ -88,6 +107,8 @@
         <div class="metric"><span>平均轮廓系数</span><b id="mSil">—</b></div>
         <div class="metric"><span>各簇样本数</span><b id="mSizes">—</b></div>
       </div>
+      <div class="metric" style="margin-top:10px;color:#6b7280;font-size:12px"><span>inertia 收敛轨迹</span></div>
+      <canvas id="convergence" aria-label="inertia 收敛曲线"></canvas>
     </aside>
   </div>
 
@@ -108,7 +129,9 @@
       <p style="color:#6b7280;font-size:12px;margin:12px 0 0">提示：把 K 调到 2 / 4，观察轮廓系数与分群含义怎样变化；切换随机初始化并更换种子，看看 inertia 会不会卡在局部最优。</p>
     </section>
   </div>
-  <footer>与仓库 <code>src/kmeans.py</code> 使用同一套算法思想；浏览器与 Python 的伪随机数实现不同，具体数值可能略有差异。</footer>
+  <footer>与仓库 <code>src/kmeans.py</code> 使用同一套算法思想；浏览器与 Python 的伪随机数实现不同，具体数值可能略有差异。
+    · <a href="https://github.com/HERMIONE-mfx/kmeans-tips-lab" target="_blank" rel="noopener">GitHub 仓库与实验报告</a>
+    · <a href="https://relumeow.top/AIIntroduceCourse/ch5-ml/index.html" target="_blank" rel="noopener">老师示例站</a></footer>
 </div>
 
 <script>
@@ -162,7 +185,7 @@ function silhouette(labels){
 }
 
 // ---------- 状态 ----------
-const S={k:3,method:"plus",seed:5,maxIter:30,centers:[],labels:null,iter:0,phase:"assign",timer:null,history:[],shift:Infinity};
+const S={k:3,method:"plus",seed:5,maxIter:30,centers:[],labels:null,iter:0,phase:"assign",timer:null,history:[],shift:Infinity,showRegions:true,geom:null};
 const $=id=>document.getElementById(id);
 
 function reset(){
@@ -203,6 +226,7 @@ function stop(){if(S.timer){clearInterval(S.timer);S.timer=null;}$("playBtn").te
 // ---------- 绘图 ----------
 function render(){
   $("kval").textContent=S.k;$("seedval").textContent=S.seed;$("maxval").textContent=S.maxIter;
+  document.querySelectorAll(".chip").forEach(b=>b.classList.toggle("active",+b.dataset.k===S.k));
   const canvas=$("chart"),rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
   canvas.width=rect.width*dpr;canvas.height=rect.height*dpr;
   const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
@@ -213,7 +237,8 @@ function render(){
 
   ctx.fillStyle="#fbfcfe";ctx.fillRect(0,0,W,H);
   // 背景：最近中心的决策区域
-  if(S.centers.length){
+  S.geom={X,Y,pad,W,H,xMin,xMax,yMin,yMax};
+  if(S.showRegions && S.centers.length){
     const cols=48,rows=26;
     for(let a=0;a<cols;a++)for(let b=0;b<rows;b++){
       const vx=xMin+(a+.5)/cols*(xMax-xMin),vy=yMin+(b+.5)/rows*(yMax-yMin);
@@ -268,7 +293,55 @@ function render(){
   $("profile").innerHTML=prof.map(p=>`<tr><td><span style="color:${COLORS[p.i]}">●</span> 簇 ${p.i}</td>
     <td>${p.n}</td><td>${(p.bill/p.n).toFixed(2)}</td><td>${(p.tip/p.n).toFixed(2)}</td>
     <td>${(p.size/p.n).toFixed(2)}</td><td>${(p.rate/p.n).toFixed(1)}%</td></tr>`).join("");
+  drawConvergence();
 }
+
+function drawConvergence(){
+  const c=$("convergence"),rect=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  c.width=rect.width*dpr;c.height=rect.height*dpr;
+  const ctx=c.getContext("2d");ctx.scale(dpr,dpr);
+  const W=rect.width,H=rect.height,p=8;
+  ctx.fillStyle="#fbfcfe";ctx.fillRect(0,0,W,H);
+  const hist=S.history;
+  if(hist.length){
+    const lo=Math.min(...hist),hi=Math.max(...hist);
+    const px=i=>p+(i/Math.max(hist.length-1,1))*(W-2*p);
+    const py=v=>H-p-(v-lo)/((hi-lo)||1)*(H-2*p);
+    ctx.strokeStyle="#e8edf4";ctx.beginPath();ctx.moveTo(p,H-p);ctx.lineTo(W-p,H-p);ctx.stroke();
+    ctx.strokeStyle="#2563EB";ctx.lineWidth=1.8;ctx.beginPath();
+    hist.forEach((v,i)=>i?ctx.lineTo(px(i),py(v)):ctx.moveTo(px(i),py(v)));
+    ctx.stroke();
+    ctx.fillStyle="#2563EB";
+    hist.forEach((v,i)=>{ctx.beginPath();ctx.arc(px(i),py(v),2.6,0,Math.PI*2);ctx.fill();});
+    ctx.fillStyle="#6b7280";ctx.font="10px system-ui";ctx.textAlign="left";
+    ctx.fillText("起点 "+hist[0].toFixed(1),p+3,12);
+    ctx.textAlign="right";ctx.fillText("当前 "+hist[hist.length-1].toFixed(1),W-p-3,12);
+  }else{
+    ctx.fillStyle="#9ca3af";ctx.font="11px system-ui";ctx.textAlign="center";
+    ctx.fillText("点击「单步迭代」后显示 inertia 变化",W/2,H/2+4);
+  }
+}
+
+// 悬停提示：显示最近样本的账单、小费、人数与所属簇
+$("chart").addEventListener("mousemove",ev=>{
+  if(!S.geom||!S.labels)return;
+  const rect=ev.currentTarget.getBoundingClientRect();
+  const mx=ev.clientX-rect.left,my=ev.clientY-rect.top;
+  let best=-1,bd=Infinity;
+  DATA.forEach((r,i)=>{
+    const d=(S.geom.X(r.total_bill)-mx)**2+(S.geom.Y(r.tip)-my)**2;
+    if(d<bd){bd=d;best=i;}
+  });
+  const tip=$("tooltip");
+  if(best>=0&&bd<180){
+    const r=DATA[best];
+    tip.innerHTML=`账单 $${r.total_bill.toFixed(2)} · 小费 $${r.tip.toFixed(2)}<br>${r.size} 人用餐 · 属于簇 ${S.labels[best]}`;
+    tip.style.display="block";
+    tip.style.left=Math.min(mx+14,rect.width-190)+"px";
+    tip.style.top=Math.max(my-42,4)+"px";
+  }else{tip.style.display="none";}
+});
+$("chart").addEventListener("mouseleave",()=>{$("tooltip").style.display="none";});
 
 // ---------- 事件 ----------
 ["k","seed","maxiter","init"].forEach(id=>$(id).addEventListener("input",()=>{
@@ -278,6 +351,10 @@ $("stepBtn").onclick=()=>{stop();step();};
 $("playBtn").onclick=play;
 $("runBtn").onclick=()=>{runAll();};
 $("resetBtn").onclick=reset;
+document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{
+  S.k=+b.dataset.k;$("k").value=S.k;reset();
+});
+$("regions").onchange=e=>{S.showRegions=e.target.checked;render();};
 window.addEventListener("resize",render);
 runAll();
 </script>

@@ -130,6 +130,16 @@ def make_plots(summary, rows, points, scaled):
     fig.savefig(ROOT / "results" / "initialization.png")
     plt.close(fig)
 
+    # 4) 最终模型的 inertia 收敛曲线
+    fig, ax = plt.subplots(figsize=(7.4, 4.2), dpi=150)
+    ax.plot(range(1, len(summary["final_history"]) + 1), summary["final_history"],
+            "o-", color="#2563EB", linewidth=2, markersize=5)
+    ax.set(xlabel="迭代次数", ylabel="inertia", title="K-means 收敛过程（K-means++，10 次重启最优）")
+    ax.grid(alpha=0.2)
+    fig.tight_layout()
+    fig.savefig(ROOT / "results" / "convergence.png")
+    plt.close(fig)
+
 
 def main():
     ensure_dirs()

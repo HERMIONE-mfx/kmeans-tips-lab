@@ -8,7 +8,7 @@
 
 - 用 **Python 标准库从零实现 K-means 聚类**（随机初始化 + K-means++ 初始化）。
 - 在 **244 条真实餐厅账单记录**上做无监督分群，用肘部法、轮廓系数和多次重启评估模型。
-- 提供一个**单文件、可交互的浏览器 Playground**：拖动 K、初始化方式、随机种子，单步或自动播放「分配 → 更新中心」过程。
+- 提供一个**单文件、可交互的浏览器 Playground**：拖动 K、初始化方式、随机种子，单步或自动播放「分配 → 更新中心」过程；支持决策区域开关、悬停查看样本详情、K 快捷切换与 inertia 收敛曲线。
 - 完整实验过程与心得写在 [`实验报告.md`](实验报告.md)。
 
 ## 目录结构
@@ -58,6 +58,7 @@ python3 build_web.py
 | 最终采用 | k = 3，K-means++ + 10 次重启取最优，inertia = 280.45 |
 | 三簇含义 | 日常简餐型 / 中等聚餐型 / 高消费聚会型 |
 | 初始化稳定性 | 随机初始化 inertia 极差 24.96；K-means++ 极差 13.64 |
+| 收敛过程 | inertia 743.52 → … → 280.45（10 次迭代） |
 
 ## 运行截图
 
@@ -66,6 +67,8 @@ python3 build_web.py
 | ![k=3](screenshots/01-playground-k3.png) | ![k=2](screenshots/02-playground-k2.png) | ![k=4](screenshots/03-playground-k4.png) |
 
 ## 推送到 GitHub
+
+仓库已创建并完成首次推送（默认分支 `main`）。如需在有登录凭据的机器上重新推送，可执行：
 
 ```bash
 git config user.name "你的名字"
